@@ -43,7 +43,7 @@ needed which is safe to do as such. There are more defines
 used in the patch but they're only interesting for
 technical users.
 The latter is the message file for global messages, only
-used when global messages are enabled.
+used when global messages are.
 
 Lastly, there is the good ol' UberASM folder. This
 contains the NMI code, the code which backs up the
@@ -177,6 +177,28 @@ This system is familiar to any user of BG4VWF where
 global messages are called in a similar way (though this
 patch still handles Yoshi like vanilla due to LM message
 compatibility).
+
+What's the advantage of VRAM DMA queues?
+----------------------------------------------------------
+It's mostly to reduce hijacks in the NMI code in case the
+user has installed a system which makes the NMI code
+redundant.
+
+Moreover, the DMA writes are buffered and further reduce
+unneeded calculations within v-blank, lowering the chances
+on overflowing v-blank even further (if only slightly but
+every cycle matters!).
+
+Basically, if you already use DMA Queue and Block Change
+Optimize, you should enable this setting but otherwise I
+won't force you to install this.
+
+The screen turns black after I apply DMA Remap and I
+display a message!
+----------------------------------------------------------
+Then reapply Inline Layer 3 Messages. This merely updates
+the HDMA windowing channel (used for the expanding box)
+to be the same one as in the patch.
 
 I can't use the patch!
 ----------------------------------------------------------
@@ -342,5 +364,10 @@ Changelog
  - Fixed errors appearing in FastROM
  - Fixed ejected !-blocks being always yellow when the
    !-blocks in messages are disabled.
- - Fixed incompatibility with Peach cutscene when using NMI code through UberASM
+ - Fixed incompatibility with Peach cutscene when using
+   NMI code through UberASM
  - Added global messages
+
+1.2.0:
+ - Added option to use a VRAM DMA Queue for tilemap backup
+ - Made DMA channel detection by ROM rather than

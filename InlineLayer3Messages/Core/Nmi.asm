@@ -143,6 +143,7 @@ endif
     ASL
     EOR #$07FF
     INC
+    AND #$07FF
     STA $02
     SEP #$10
     LDY MessageTimer

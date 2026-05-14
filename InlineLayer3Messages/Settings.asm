@@ -28,7 +28,7 @@ include
 !MessageWait        = $1DF5|!addr   ; How long the player must wait before the intro or a switch palace message can be dismissed
 
 ; Actual free RAM
-!MessageVram        = $18C5|!addr   ; (2 bytes) Calculates the VRAM position one for faster code (only used if !FastNmi is set to 1)
+!MessageVram        = $18C5|!addr   ; (2 bytes) Calculates the VRAM position one for faster code (only used if !FastNmi is set to 1 and DMA queue is disabled)
 
 ; These can stay in WRAM because code is handled by SNES
 !MessageBuff        = $7FC700       ; (144 bytes) Writes the message into a buffer
@@ -43,6 +43,13 @@ include
 !TextYFlip          = 0             ; 0-1: Whether the characters are vertically mirrored
 
 !EmptyTile          = $1F           ; The tile to draw for the border or reminder of the text.
+
+; DMA Queue
+
+!UseVramQueue       = 0             ; If set to 1: Use VRAM DMA Queue
+!VramQueueIndex     = $06FB|!addr   ; Queue index. If using Block Optimizer, this is equivalent to !VRAMUploadTblLargeIndex
+!VramQueueTable     = $7FB800       ; Actual DMA Queue. If using Block Optimizer, this is equivalent to !VRAMUploadTblLarge
+!VramQueueTable_SA1 = $40A100       ; Same as above but when you have SA-1 installed
 
 ; Other defines
 !EnableSwitchPalace = 1             ; If set to 1: Display dotted and exclamation mark blocks on switch palace messages.
