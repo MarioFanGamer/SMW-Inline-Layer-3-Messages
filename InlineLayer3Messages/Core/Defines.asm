@@ -81,10 +81,30 @@ MessageTable = $03BC0B|!bank
 ExclamationMarkTiles = $05B29B|!bank
 ExclamationMarkOffsets = $05B2DB|!bank
 
+; DMA Queue stuff
+
+VramQueueIndex = !VramQueueIndex
+struct VramQueueTable select(!sa1, !VramQueueTable_SA1, !VramQueueTable)
+    .dma_settings: skip 1
+    .ppu_reg: skip 1
+    .src: skip 3
+    .size: skip 2
+    .vram_settings: skip 1
+    .vram: skip 2
+    .delay: skip 2
+endstruct
+
 ; Internal constants
 
 !Layer3Tilemap = $5000
 !MessageTerminator = $FE
 !GlobalMessage_MaxMessages #= select(!FixRetry,$04,$FD)
 
-!WindowHdmaChannel = select(!sa1,1,7)
+; This could probably be implemented better but is a start
+; especially since DMA Remap exists as a standalone patch.
+!WindowHdmaChannel #= (read1($009256)&$F0)>>4
+
+if !UseVramQueue && !HijackNmi
+    !HijackNmi = 0
+    !WarnHijackNmi = 1
+endif

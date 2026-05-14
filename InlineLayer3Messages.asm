@@ -72,7 +72,7 @@ incsrc "InlineLayer3Messages/Core/Hijacks.asm"
 incsrc "InlineLayer3Messages/Core/Main.asm"
 incsrc "InlineLayer3Messages/Core/Subroutines.asm"
 if !HijackNmi
-incsrc "InlineLayer3Messages/Core/Nmi.asm"
+    incsrc "InlineLayer3Messages/Core/Nmi.asm"
 endif
 
 if !GlobalMessages
@@ -89,12 +89,18 @@ endif
 print "--------------------------------"
 print "Freespace used: ",freespaceuse," bytes"
 
+
 if !FixRetry && !GlobalMessages
     print "Note: Total amount of custom global messages limited to four messages."
     !GlobalMessages = 0
 endif
 
-if not(!FastNmi)
-    warn "\!FastNmi has been disabled. It's recommend to have this enable to reduce black bars / HDMA messing up when a message (dis)appears."
+if !UseVramQueue
+    if defined("WarnHijackNmi")
+        warn "\!UseVramQueue is active, NMI code (\!HijackNmi) has been disabled"
+    endif
+else
+    if not(!FastNmi)
+        warn "\!FastNmi has been disabled. It's recommend to have this enable to reduce black bars / HDMA messing up when a message (dis)appears."
+    endif
 endif
-

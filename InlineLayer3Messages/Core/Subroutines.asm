@@ -148,7 +148,7 @@ endif
 ; Note that this expects the bank to be that of
 ; the message source since it's 16-bit.
 ; It may actually be faster to have the DB at
-; the stripe bank but since this runs and use
+; the stripe bank since this runs and use
 ; a 24-bit pointer for the message source instead
 ; (or use X for the message and pointers+Y for stripe
 ; instead), but since this code only runs at two
@@ -259,3 +259,187 @@ RTS
     CLC : ADC #$0012
     STA $04
 JMP .Shared
+
+
+if !UseVramQueue
+
+; Gets the VRAM address of the top left corner of the message
+; Input:
+;   $22 (16-bit): Layer 3 X position
+;   $24 (16-bit): Layer 3 Y position
+; Output:
+;   A (16-bit): VRAM address
+; Uses:
+;   $00 (16-bit): Buffer for VRAM address calculation
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+GetVramPosition:
+    REP #$30
+    LDY #$0000
+    LDA $22
+    CLC : ADC #$0034
+    BIT #$0100          ; Is on right half?
+    BEQ +
+    INY
++   LSR #3
+    AND #$001F
+    STA $00
+    LDA $24
+    CLC : ADC #$0034
+    BIT #$0100          ; Is on bottom half?
+    BEQ +
+    INY #2
++   ASL #2
+    AND #$03E0
+    ORA $00
+    STA $00
+    TYA
+    XBA
+    ASL #2              ; Y << 10
+    ORA $00
+    ORA.w #!Layer3Tilemap
+RTS
+
+; Sets up a VRAM DAM queue depending on the layer 3 position
+; including whether to do two or four writes.
+; Also move over to the next state if the DMA was properly queued
+; Input:
+;   A: Queue direction (zero = restore, non-zero = buffer)
+; Uses:
+;   X (16-bit): 
+;   $00 (16-bit): VRAM address
+;   $02 (16-bit): Y position * 64
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+SetupVramQueue:
+    REP #$10
+	LDX VramQueueIndex
+	CPX #$0400-$C*4+1   ; Slightly inefficient because two-write need fewer bytes but it also makes the code more streamlined
+	BCC .Valid
+	SEP #$30
+RTS
+
+.Valid:
+    REP #$20
+    AND #$00FF
+    CMP #$0001
+    PHP
+    JSR GetVramPosition
+    AND.w #~$1F
+    STA $00
+    AND #$03E0
+    ASL
+    EOR #$07FF
+    INC                 ; Note: No AND #$07FF because it would cause four queues at Y = xD0
+    CMP #$0280
+    BCC .FourQueues
+    
+; Two queues (no vertical tilemap crossing)
+    LDA #$0280
+	STA VramQueueTable.size+$0,x
+	STA VramQueueTable.size+$C,x
+    LDA $00
+	STA VramQueueTable.vram+$0,x
+    EOR #$0400
+	STA VramQueueTable.vram+$C,x
+	LDA.w #Bg3Buffer+$000
+	STA VramQueueTable.src+$0,x
+	LDA.w #Bg3Buffer+$280
+	STA VramQueueTable.src+$C,x
+	LDA #$0000
+	STA VramQueueTable.delay+$0,x
+    INC
+	STA VramQueueTable.delay+$C,x
+    PLP
+    SEP #$20
+	LDA #$01*2
+    ROR
+	STA VramQueueTable.dma_settings+$0,x
+	STA VramQueueTable.dma_settings+$C,x
+    ASL
+    LDA #$18
+    BCC +
+    LDA #$39
++	STA VramQueueTable.ppu_reg+$0,x
+	STA VramQueueTable.ppu_reg+$C,x
+	LDA.b #bank(Bg3Buffer)
+	STA VramQueueTable.src+2+$0,x
+	STA VramQueueTable.src+2+$C,x
+	LDA #$80
+	STA VramQueueTable.vram_settings+$0,x
+	STA VramQueueTable.vram_settings+$C,x
+    REP #$20
+	TXA
+	CLC
+	ADC #$000C*2
+	JMP .NextState
+
+; Four queues (crosses tilemap borders)
+.FourQueues:
+    STA $02
+	STA VramQueueTable.size,x
+	STA VramQueueTable.size+$18,x
+    LDA #$0280
+    SEC : SBC $02
+	STA VramQueueTable.size+$0C,x
+	STA VramQueueTable.size+$24,x
+    LDA $00
+	STA VramQueueTable.vram,x
+    EOR #$0400
+	STA VramQueueTable.vram+$18,x
+    AND #~$03E0
+    EOR #$0C00
+	STA VramQueueTable.vram+$0C,x
+    EOR #$0400
+	STA VramQueueTable.vram+$24,x
+	LDA.w #Bg3Buffer
+	STA VramQueueTable.src+$00,x
+    CLC : ADC #$0280
+	STA VramQueueTable.src+$18,x
+	LDA.w #Bg3Buffer
+    CLC : ADC $02
+	STA VramQueueTable.src+$0C,x
+    CLC : ADC #$0280
+	STA VramQueueTable.src+$24,x
+	LDA #$0000
+	STA VramQueueTable.delay+$00,x
+	STA VramQueueTable.delay+$0C,x
+    INC
+	STA VramQueueTable.delay+$18,x
+	STA VramQueueTable.delay+$24,x
+    PLP
+    SEP #$20
+	LDA #$01*2
+    ROR
+	STA VramQueueTable.dma_settings+$00,x
+	STA VramQueueTable.dma_settings+$0C,x
+	STA VramQueueTable.dma_settings+$18,x
+	STA VramQueueTable.dma_settings+$24,x
+    ASL
+    LDA #$18
+    BCC +
+    LDA #$39
++	STA VramQueueTable.ppu_reg+$00,x
+	STA VramQueueTable.ppu_reg+$0C,x
+	STA VramQueueTable.ppu_reg+$18,x
+	STA VramQueueTable.ppu_reg+$24,x
+	LDA.b #bank(Bg3Buffer)
+	STA VramQueueTable.src+2+$00,x
+	STA VramQueueTable.src+2+$0C,x
+	STA VramQueueTable.src+2+$18,x
+	STA VramQueueTable.src+2+$24,x
+	LDA #$80
+	STA VramQueueTable.vram_settings+$00,x
+	STA VramQueueTable.vram_settings+$0C,x
+	STA VramQueueTable.vram_settings+$18,x
+	STA VramQueueTable.vram_settings+$24,x
+    REP #$20
+	TXA
+	CLC
+	ADC #$000C*4
+.NextState:
+	STA VramQueueIndex
+    LDA MessageState
+    INC #2
+    STA MessageState
+	SEP #$30
+RTS
+endif

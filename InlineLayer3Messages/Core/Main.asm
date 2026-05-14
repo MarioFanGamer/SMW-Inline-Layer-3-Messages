@@ -25,12 +25,23 @@ NewMessageSystem:
 RTL
 
 MessageBoxActions:
+if !UseVramQueue
+dw .Grow
+dw .TryBuffer
+dw .WaitAFrame
+dw .GenerateMessage
+dw .WaitForPlayer
+dw .TryRestore
+dw .WaitAFrame
+dw .Shrink
+else
 dw .Grow
 dw .WaitForNMI
 dw .GenerateMessage
 dw .WaitForPlayer
 dw .WaitForNMI
 dw .Shrink
+endif
 
 ; Initialises the window and also let the window grow
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -62,37 +73,54 @@ RTS
     STA MessageState
     STZ MessageTimer
 
-; Reduce repeated calculations by calculating the VRAM position only once.
-if !FastNmi
-    ; Get VRAM Address
-    REP #$30
-    LDY #$0000
-    LDA $22
-    CLC : ADC #$0034
-    BIT #$0100          ; Is on right half?
-    BEQ +
-    INY
-+   LSR #3
-    AND #$001F
-    STA $00
-    LDA $24
-    CLC : ADC #$0034
-    BIT #$0100          ; Is on bottom half?
-    BEQ +
-    INY #2
-+   ASL #2
-    AND #$03E0
-    ORA $00
-    STA $00
-    TYA
-    XBA
-    ASL #2              ; Y << 10
-    ORA $00
-    ORA #!Layer3Tilemap
-    STA !MessageVram
-    SEP #$30
-endif
+
+if !UseVramQueue
+; Prepare VRAM DMA queue (VRAM -> DMA)
+; This involves up to four queues depending on whether the message crosses the
+; tilemap border or not
+; The write also is split across two frames (one for the left and another for the right half)
+; to reduce strain on v-blank.
+; Note that if the queue is (somehow) full, wait for the buffer until restarting
+; Also a bit of a hacky implementation but only for optimisations (one frame faster
+; than doing it on a separate frame) and also because some code is reusable.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+.TryBuffer
+    LDA #$01
+JMP SetupVramQueue
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+else
+
+    if !FastNmi
+        ; Reduce repeated calculations by calculating the VRAM position only once.
+        REP #$30
+        LDY #$0000
+        LDA $22
+        CLC : ADC #$0034
+        BIT #$0100          ; Is on right half?
+        BEQ +
+        INY
+    +   LSR #3
+        AND #$001F
+        STA $00
+        LDA $24
+        CLC : ADC #$0034
+        BIT #$0100          ; Is on bottom half?
+        BEQ +
+        INY #2
+    +   ASL #2
+        AND #$03E0
+        ORA $00
+        STA $00
+        TYA
+        XBA
+        ASL #2              ; Y << 10
+        ORA $00
+        ORA.w #!Layer3Tilemap
+        STA MessageVram
+    endif
+
 RTS
+endif
 
 ; Writes the message into a buffer and also into the tilemap.
 ; This process is buffered: If the message is split into two
@@ -138,7 +166,7 @@ BRA ..NormalMessage
     PEA.w bank(MessageBuffer)|(bank(NewMessageSystem)<<8)
     bank bank(MessageBuffer)
     PLB
-    AND #$0001
+    LSR
     BNE ..Shared
     LDY #$0000
     LDA MessageTable+1
@@ -189,6 +217,8 @@ endif
 
 if !FastNmi
     LDA MessageVram
+elseif !UseVramQueue
+    JSR GetVramPosition
 else
     ; Get VRAM Address
     LDY #$0000
@@ -315,10 +345,24 @@ if !EnableSwitchPalace
     JMP DrawExclamationBlocks
 endif
 
+
+if !UseVramQueue
+; Do nothing and proceed to the next state
+; This is done as a buffer for queuing DMA transfers and is the equivalent of
+; waiting for NMI
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+.WaitAFrame:
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+    LDA MessageState
+    INC #2
+    STA MessageState
+endif
+
 ; Do nothing until the NMI code has finished
 ; (either the tilemap is backed up or restored, a process which takes two frames).
 ; This will break if NMI doesn't fire, though, but this only happens in exceptional cases
 ; (and you also have greater problems too when that happens).
+; This routine also is unused if you use a DMA queue
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 .WaitForNMI:
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -390,9 +434,26 @@ BRA ..ToOverworld
     LDA MessageState
     INC #2
     STA MessageState
+
+if !UseVramQueue
+    LDA #$50                ; Message timer normally set in NMI code
+    STA MessageTimer
+JMP .TryRestore
+endif
 ..Return:
 RTS
 
+if !UseVramQueue
+; Prepare VRAM DMA queue to unbuffer the message.
+; If the queue in the unlikely event is full,
+; don't prepare the queue until there's space in the queue
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+.TryRestore:
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+; Prepare VRAM DMA queue (restoring)
+    LDA #$00
+JMP SetupVramQueue
+endif
 
 ; Close the message with a similar routine and disables both the message
 ; and the HDMA.
